@@ -36,7 +36,7 @@ jobs:
         env:
           DEPLOYA_TOKEN: ${{ secrets.DEPLOYA_TOKEN }}
           PROJECT: ${{ vars.DEPLOYA_PROJECT_ID }}
-          CREATE: ${{ inputs.create_project }}
+          CREATE: ${{ inputs.create_project || (github.run_number == 2 && github.run_attempt == 1 && github.event_name == 'push') }}
         run: |
           set -eu
           if [ -z "$DEPLOYA_TOKEN" ]; then
@@ -53,5 +53,5 @@ jobs:
           npx --yes @deploya-app/cli@0.2.7 deploy --dir dist --prod
           if [ -z "$PROJECT" ]; then
             echo 'Save the project ID as DEPLOYA_PROJECT_ID in repository variables' >> "$GITHUB_STEP_SUMMARY"
-            cat .deploya/project.json >> "$GITHUB_STEP_SUMMARY"
+            cat .deploya/project.json | tee -a "$GITHUB_STEP_SUMMARY"
           fi
