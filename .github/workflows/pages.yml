@@ -57,3 +57,42 @@ jobs:
     steps:
       - id: deploy
         uses: actions/deploy-pages@v4
+  verify:
+    needs: deploy
+    runs-on: ubuntu-latest
+    permissions: {}
+    timeout-minutes: 8
+    steps:
+      - name: Check public DNS, HTTPS and indexing
+        run: |
+          python -u - <<'PY'
+          import socket, time, urllib.request, xml.etree.ElementTree as ET
+          base = 'https://boyadzhi.ru/'
+          def get(path):
+              with urllib.request.urlopen(base+path, timeout=12) as res:
+                  assert res.status == 200 and res.geturl() == base+path, path
+                  assert 'noindex' not in res.headers.get('X-Robots-Tag','').lower()
+                  return res.read().decode()
+          for attempt in range(12):
+              try:
+                  for host in ['boyadzhi.ru','www.boyadzhi.ru']:
+                      print(host, socket.gethostbyname_ex(host))
+                  robots = get('robots.txt')
+                  assert 'Sitemap: '+base+'sitemap.xml' in robots
+                  urls = [x.text for x in ET.fromstring(get('sitemap.xml')).findall('.//{*}loc')]
+                  assert len(urls) >= 4
+                  for url in urls:
+                      assert url.startswith(base)
+                      doc = get(url[len(base):])
+                      assert 'rel="canonical" href="'+url+'"' in doc
+                      assert 'name="robots" content="index,follow' in doc
+                      print('OK', url)
+                  with urllib.request.urlopen('https://www.boyadzhi.ru/', timeout=12) as www:
+                      assert www.geturl() == base, www.geturl()
+                  break
+              except Exception as exc:
+                  print(type(exc).__name__, str(exc)[:150])
+                  if attempt == 11:
+                      raise
+                  time.sleep(20)
+          PY
