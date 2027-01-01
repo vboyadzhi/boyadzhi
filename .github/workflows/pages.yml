@@ -21,16 +21,26 @@ jobs:
       - run: |
           python -m pip install -r requirements.txt
           python prepare.py https://boyadzhi.ru
-      - name: Scope local links to project preview
+      - name: Verify production SEO and assets
         run: |
           python - <<'PY'
           from pathlib import Path
-          import re
-          for page in Path('dist').rglob('*.html'):
-              source = page.read_text()
-              source = re.sub(r'((?:href|src)=")/(?!/)', r'\1/boyadzhi/', source)
-              source = source.replace('content="index,follow,', 'content="noindex,follow,')
-              page.write_text(source)
+          from lxml import html, etree
+          import json
+          root = Path('dist')
+          base = 'https://boyadzhi.ru/'
+          urls = set(etree.parse(str(root/'sitemap.xml')).xpath('//*[local-name()="loc"]/text()'))
+          assert 'Sitemap: '+base+'sitemap.xml' in (root/'robots.txt').read_text()
+          for f in root.rglob('index.html'):
+              url = base + str(f.relative_to(root))[:-10]
+              urls.remove(url)
+              doc = html.parse(str(f))
+              assert doc.xpath('//link[@rel="canonical"]/@href') == [url]
+              assert doc.xpath('//meta[@property="og:url"]/@content') == [url]
+              assert doc.xpath('//meta[@name="robots"]/@content')[0].startswith('index,follow')
+              json.loads(doc.xpath('//script[@type="application/ld+json"]/text()')[0])
+          assert not urls
+          assert len(list(root.rglob('*.pdf'))) >= 3 and (root/'boyadzhi.webp').is_file()
           PY
       - uses: actions/upload-pages-artifact@v3
         with:
