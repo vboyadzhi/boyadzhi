@@ -1,0 +1,57 @@
+name: Deploya
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      create_project:
+        description: Create a NEW Deploya project (first run only)
+        type: boolean
+        default: false
+permissions:
+  contents: read
+concurrency:
+  group: boyadzhi-deploya
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: |
+          python -m pip install -r requirements.txt
+          python prepare.py https://boyadzhi.ru
+          test -s dist/boyadzhi.webp
+          test "$(find dist -iname '*.pdf' | wc -l)" -ge 3
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Publish static files
+        env:
+          DEPLOYA_TOKEN: ${{ secrets.DEPLOYA_TOKEN }}
+          PROJECT: ${{ vars.DEPLOYA_PROJECT_ID }}
+          CREATE: ${{ inputs.create_project }}
+        run: |
+          set -eu
+          if [ -z "$DEPLOYA_TOKEN" ]; then
+            echo "::notice::Set DEPLOYA_TOKEN and run manually to publish"
+            exit 0
+          fi
+          if [ -n "$PROJECT" ]; then
+            npx --yes @deploya-app/cli@0.2.7 link --project "$PROJECT"
+            test -s .deploya/project.json
+          elif [ "$CREATE" != true ]; then
+            echo "::error::Set DEPLOYA_PROJECT_ID or create a project manually via Run workflow"
+            exit 1
+          fi
+          npx --yes @deploya-app/cli@0.2.7 deploy --dir dist --prod
+          if [ -z "$PROJECT" ]; then
+            echo 'Save the project ID as DEPLOYA_PROJECT_ID in repository variables' >> "$GITHUB_STEP_SUMMARY"
+            cat .deploya/project.json >> "$GITHUB_STEP_SUMMARY"
+          fi
